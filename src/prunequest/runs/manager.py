@@ -265,6 +265,10 @@ class RunManager:
 
         best_ckpt = manifest_data.get("checkpoint_directory") or res.get("best_checkpoint")
 
+        # Fall back to manifest target for legacy runs.
+        target = manifest_data.get("retention_target")
+        target_pct = target * 100 if isinstance(target, (float, int)) else 99.0
+
         return RunDetails(
             run_id=run_id,
             schema_version=schema_version,
@@ -275,7 +279,7 @@ class RunManager:
             device=manifest_data.get("device", "auto"),
             status=status,
             resumable=resumable,
-            retention_target_pct=res.get("retention_target_pct", 99.0),
+            retention_target_pct=res.get("retention_target_pct", target_pct),
             original_parameters=orig_p,
             final_parameters=final_p,
             parameters_pruned=pruned_p,

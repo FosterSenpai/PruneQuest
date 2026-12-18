@@ -61,6 +61,51 @@ def test_run_manager_get_run_details():
         assert details_path.run_id == "test_inspect_run"
 
 
+@pytest.mark.parametrize(
+    "manifest_target, results_target, expected",
+    [
+        pytest.param(0.95, None, 95.0, id="manifest-fallback"),
+        pytest.param(0.95, 97.0, 97.0, id="results-take-priority"),
+        pytest.param(None, None, 99.0, id="default-fallback"),
+    ],
+)
+def test_get_run_preserves_manifest_retention_target(
+    manifest_target, results_target, expected
+) -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = create_mock_run(tmpdir, "legacy_run")
+
+        # Handling manifest.json
+        manifest_path = os.path.join(run_dir, "manifest.json")
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest_data = json.load(f)
+
+        if manifest_target is None:
+            manifest_data.pop("retention_target", None)
+        else:
+            manifest_data["retention_target"] = manifest_target
+
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest_data, f, indent=2)
+
+        # Handling results.json
+        results_path = os.path.join(run_dir, "results.json")
+        with open(results_path, "r", encoding="utf-8") as f:
+            results_data = json.load(f)
+
+        if results_target is None:
+            results_data.pop("retention_target_pct", None)
+        else:
+            results_data["retention_target_pct"] = results_target
+
+        with open(results_path, "w", encoding="utf-8") as f:
+            json.dump(results_data, f, indent=2)
+
+        # Check that the recorded target is preserved.
+        details = RunManager.get_run("legacy_run", runs_root=tmpdir)
+        assert details.retention_target_pct == expected
+
+
 @pytest.mark.parametrize("filename, field", [("manifest.json", "checkpoint_directory"), ("results.json", "best_checkpoint")])
 @pytest.mark.parametrize("stored", ["absolute", "best", "runs/example/best"])
 def test_get_run_resolves_checkpoint_paths(tmp_path, filename, field, stored):

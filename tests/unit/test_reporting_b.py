@@ -119,6 +119,9 @@ def test_offline_report_regeneration():
     with tempfile.TemporaryDirectory() as tmpdir:
         run_dir = create_mock_run(tmpdir, "report_regen_run", compression_pct=20.0, retention_pct=98.5)
 
+        # Fixture records a checkpoint path but doesn't create the dir.
+        os.makedirs(os.path.join(run_dir, "best"), exist_ok=True)
+
         run_details = RunManager.get_run(run_dir)
         reports = UnifiedReportGenerator.generate_all_reports(run_details)
 
@@ -141,3 +144,55 @@ def test_offline_report_regeneration():
         with open(reports["history_csv"], "r", encoding="utf-8") as f:
             csv_content = f.read()
         assert "iteration_id" in csv_content
+
+
+def test_summary_omits_unavailable_checkpoint_loading() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = create_mock_run(tmpdir, "unavailable_checkpoint_run")
+
+        run_details = RunManager.get_run(run_dir)
+        assert run_details.best_checkpoint is None
+
+        reports = UnifiedReportGenerator.generate_all_reports(run_details)
+        with open(reports["summary"], "r", encoding="utf-8") as f:
+            summary_content = f.read()
+
+        # Shouldn't show a placeholder path or loading instructions
+        # when no checkpoint available
+        assert "runs/.../best" not in summary_content
+        assert "AutoModelForCausalLM.from_pretrained" not in summary_content
+        assert "Best Validated Checkpoint" not in summary_content
+        assert "**Status:** Not available" in summary_content
+
+
+def test_summary_shows_unverified_checkpoint() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        run_dir = create_mock_run(tmpdir, "unverified_checkpoint_run")
+
+        checkpoint_path = os.path.join(run_dir, "best")
+        os.makedirs(checkpoint_path, exist_ok=True)
+
+        results_path = os.path.join(run_dir, "results.json")
+        with open(results_path, "r", encoding="utf-8") as f:
+            results_data = json.load(f)
+
+        # Simulate available checkpoint that hasn't been verified
+        results_data["reload_verified"] = False
+
+        with open(results_path, "w", encoding="utf-8") as f:
+            json.dump(results_data, f, indent=2)
+
+        run_details = RunManager.get_run(run_dir)
+
+        assert run_details.best_checkpoint == checkpoint_path
+        assert run_details.reload_verified is False
+
+        reports = UnifiedReportGenerator.generate_all_reports(run_details)
+        with open(reports["summary"], "r", encoding="utf-8") as f:
+            summary_content = f.read()
+
+        # Still provide loading instructions without claiming verification.
+        assert "NOT VERIFIED" in summary_content
+        assert checkpoint_path in summary_content
+        assert "AutoModelForCausalLM.from_pretrained" in summary_content
+        assert "Best Validated Checkpoint" not in summary_content

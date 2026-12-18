@@ -146,14 +146,27 @@ class UnifiedReportGenerator:
 
     @classmethod
     def _write_summary_report(cls, path: str, run: RunDetails):
-        best_ckpt = run.best_checkpoint or "runs/.../best"
-        loading_code = f"""```python
+        best_ckpt = run.best_checkpoint
+
+        if best_ckpt:
+            loading_code = f"""```python
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 model_path = "{best_ckpt}"
 tokenizer = AutoTokenizer.from_pretrained(model_path)
 model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype="auto", device_map="auto")
 ```"""
+
+            checkpoint_section = f"""## Best Checkpoint
+- **Path:** `{best_ckpt}`
+
+### How to Load
+{loading_code}
+"""
+        else:
+            checkpoint_section = """## Best Checkpoint
+- **Status:** Not available
+"""
 
         content = f"""# PruneQuest Optimization Report
 ## PruneQuest — Optimization Summary
@@ -177,11 +190,7 @@ model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype="auto", dev
 
 ---
 
-## Best Validated Checkpoint
-- **Path:** `{best_ckpt}`
-
-### How to Load
-{loading_code}
+{checkpoint_section}
 """
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
